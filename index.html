@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#060a12" />
+<title>Havada Kılıç · Büyü Oyunu</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --gold:#ffcc4d;
+    --blue:#4fb3ff;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:#060a12; font-family:-apple-system, sans-serif;
+    user-select:none; touch-action:none; position:fixed; inset:0;
+  }
+  #scene{ position:fixed; inset:0; z-index:1; display:block; }
+  #hud{
+    position:fixed; inset:0; z-index:5; pointer-events:none;
+    padding-top: calc(var(--safe-t) + 20px);
+  }
+  #scoreWrap{ text-align:center; filter: drop-shadow(0 0 15px rgba(120,190,255,0.7)); }
+  #score{
+    font-family:'Cinzel', serif; font-weight:900; font-size:clamp(50px, 15vw, 80px);
+    line-height:0.9; color:#fff;
+    text-shadow: 0 0 10px #4fb3ff, 0 0 30px #4fb3ff;
+    transition: transform 0.2s;
+  }
+  #score.pop{ transform: scale(1.3); color: var(--gold); text-shadow: 0 0 20px var(--gold); }
+  #combo{
+    position:absolute; top: calc(var(--safe-t) + 110px); left:50%;
+    transform:translateX(-50%) scale(0.5);
+    font-family:'Cinzel', serif; font-weight:700; font-size:20px;
+    color:var(--gold); text-shadow:0 0 15px rgba(255,190,60,1);
+    opacity:0; transition:all 0.3s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  #combo.on{ opacity:1; transform:translateX(-50%) scale(1); }
+  #camPreview{
+    position:fixed; left:12px; bottom:calc(var(--safe-b) + 12px);
+    width:80px; aspect-ratio:3/4; z-index:6; border-radius:12px;
+    overflow:hidden; border:2px solid rgba(150,200,255,0.5);
+    box-shadow:0 0 20px rgba(80,150,255,0.4); background:#000;
+  }
+  #camPreview video{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); opacity:0.6; }
+  #camCanvas{ position:absolute; inset:0; width:100%; height:100%; }
+  #hint{
+    position:fixed; left:50%; bottom:calc(var(--safe-b) + 40px);
+    transform:translateX(-50%); z-index:5;
+    font-size:13px; color:#fff; text-align:center; line-height:1.5;
+    background:rgba(10,20,40,0.7); padding:10px 20px; border-radius:20px;
+    border:1px solid rgba(120,180,255,0.3); backdrop-filter:blur(5px);
+    transition:opacity 0.5s; opacity:0; pointer-events:none;
+  }
+  #hint.show{ opacity:1; }
+  #startOverlay{
+    position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(circle at 50% 40%, rgba(20,34,66,0.9) 0%, rgba(4,8,16,0.98) 100%);
+    backdrop-filter:blur(10px); padding:20px; transition:opacity 0.6s;
+  }
+  #startOverlay.hide{ opacity:0; pointer-events:none; }
+  .panel{ text-align:center; max-width:320px; }
+  .panel h1{
+    font-family:'Cinzel', serif; font-size:40px; margin:0 0 10px;
+    background:linear-gradient(180deg, #fff, #4fb3ff);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 0 15px rgba(90,160,255,0.8));
+  }
+  .panel p{ color:#b0d0f0; font-size:14px; line-height:1.6; margin-bottom:25px; }
+  .panel b{ color:#fff; }
+  #startBtn{
+    font-family:'Cinzel', serif; font-size:16px; font-weight:700; padding:16px 40px;
+    color:#000; background:linear-gradient(135deg, #bfe4ff, #4aa3ff);
+    border:none; border-radius:30px; box-shadow:0 0 30px rgba(90,170,255,0.8);
+    cursor:pointer; transition:transform 0.1s;
+  }
+  #startBtn:active{ transform:scale(0.95); }
+  #status{ margin-top:15px; color:#ff8a8a; font-size:12px; min-height:15px; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud">
+  <div id="scoreWrap"><div id="score">0</div></div>
+  <div id="combo"></div>
+</div>
+<div id="camPreview">
+  <video id="video" playsinline autoplay muted></video>
+  <canvas id="camCanvas"></canvas>
+</div>
+<div id="hint">✋ Baş ve işaret parmağını birleştir<br>ve havada <b>kılıç gibi savur!</b></div>
+<div id="startOverlay">
+  <div class="panel">
+    <h1>HAVADA KILIÇ</h1>
+    <p>
+      Elini kameraya göster.<br>
+      Parmağını birleştirip <b>havada çizgi çiz</b>.<br>
+      Kalelere, kulelere ve ağaçlara <b>vur, kes, yık!</b>
+    </p>
+    <button id="startBtn">OYUNA BAŞLA</button>
+    <div id="status"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = id => document.getElementById(id);
+const canvas = $('scene');
+const scoreEl = $('score');
+const comboEl = $('combo');
+const hintEl = $('hint');
+const videoEl = $('video');
+const camCanvas = $('camCanvas');
+const camCtx = camCanvas.getContext('2d');
+const startOverlay = $('startOverlay');
+const startBtn = $('startBtn');
+const statusEl = $('status');
+// --- 1. SAHNE KURULUMU ---
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+scene.fog = new THREE.Fog(0x87CEEB, 30, 120);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.position.set(0, 6, 18);
+camera.lookAt(0, 2, -10);
+// --- 2. IŞIKLAR ---
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445522, 1.2);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffee, 2.0);
+sun.position.set(20, 30, 20);
+sun.castShadow = true;
+sun.shadow.mapSize.width = 1024;
+sun.shadow.mapSize.height = 1024;
+sun.shadow.camera.near = 0.5;
+sun.shadow.camera.far = 100;
+sun.shadow.camera.left = -30;
+sun.shadow.camera.right = 30;
+sun.shadow.camera.top = 30;
+sun.shadow.camera.bottom = -30;
+scene.add(sun);
+// --- 3. ÇEVRE (Çimen, Yollar) ---
+const groundGeo = new THREE.PlaneGeometry(200, 200);
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x5c9a52, roughness: 1 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+// --- 4. HEDEFLER (Kesilecek Binalar) ---
+const targets = [];
+const targetGroup = new THREE.Group();
+scene.add(targetGroup);
+const matStone = new THREE.MeshStandardMaterial({ color: 0xdcd3bd, roughness: 0.8 });
+const matRoof = new THREE.MeshStandardMaterial({ color: 0xa03a3a, roughness: 0.7 });
+const matWood = new THREE.MeshStandardMaterial({ color: 0x5b3f26, roughness: 0.9 });
+const matLeaf = new THREE.MeshStandardMaterial({ color: 0x2f7a35, roughness: 0.9 });
+function createTarget(x, z, type) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  let radius = 2;
+  if (type === 'tower') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 8, 8), matStone);
+    body.position.y = 4; body.castShadow = body.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3, 8), matRoof);
+    roof.position.y = 9.5; roof.castShadow = true;
+    group.add(body, roof);
+    radius = 2.5;
+  } else if (type === 'house') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3, 4, 3), matStone);
+    body.position.y = 2; body.castShadow = body.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2, 4), matRoof);
+    roof.position.y = 5; roof.rotation.y = Math.PI/4; roof.castShadow = true;
+    group.add(body, roof);
+    radius = 2.5;
+  } else if (type === 'tree') {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 3, 6), matWood);
+    trunk.position.y = 1.5; trunk.castShadow = true;
+    const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 6), matLeaf);
+    leaves.position.y = 4.5; leaves.castShadow = true;
+    group.add(trunk, leaves);
+    radius = 1.8;
+  } else if (type === 'pillar') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 7, 8), matStone);
+    body.position.y = 3.5; body.castShadow = true;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.5, 2.5), matStone);
+    top.position.y = 7.2; top.castShadow = true;
+    group.add(body, top);
+    radius = 2;
+  }
+  group.userData = { radius, active: true, originalPos: group.position.clone() };
+  targetGroup.add(group);
+  targets.push(group);
+}
+// Rastgele binalar yerleştir
+const types = ['tower', 'house', 'tree', 'pillar'];
+for(let i=0; i<15; i++) {
+  const x = (Math.random() - 0.5) * 40;
+  const z = -10 - Math.random() * 40;
+  createTarget(x, z, types[Math.floor(Math.random() * types.length)]);
+}
+// --- 5. HAVADA ÇİZİM SİSTEMİ (Kılıç İzi) ---
+const MAX_TRAIL_POINTS = 25;
+const trailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
+const trailColors = new Float32Array(MAX_TRAIL_POINTS * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(trailColors, 3));
+trailGeo.setDrawRange(0, 0);
+const trailMat = new THREE.LineBasicMaterial({ 
+  vertexColors: true, 
+  linewidth: 4, // WebGL'de çoğu mobilde desteklenmez ama deneriz
+  transparent: true,
+  opacity: 0.9,
+  blending: THREE.AdditiveBlending
+});
+const trailLine = new THREE.Line(trailGeo, trailMat);
+trailLine.frustumCulled = false;
+scene.add(trailLine);
+let currentTrailPoints = [];
+let isDrawing = false;
+const handPos3D = new THREE.Vector3(0, 2, -5);
+const smoothHand2D = new THREE.Vector2(0, 0);
+// --- 6. PARÇACIK SİSTEMİ (Kesilme Efekti) ---
+const particles = [];
+const pGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+const pMatGold = new THREE.MeshBasicMaterial({ color: 0xffcc4d });
+const pMatBlue = new THREE.MeshBasicMaterial({ color: 0x4fb3ff });
+const pMatWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+function spawnDebris(pos, colorHex) {
+  const count = 20;
+  const mat = colorHex === 'gold' ? pMatGold : colorHex === 'blue' ? pMatBlue : pMatWhite;
+  for (let i = 0; i < count; i++) {
+    const mesh = new THREE.Mesh(pGeo, mat);
+    mesh.position.copy(pos);
+    mesh.position.x += (Math.random() - 0.5) * 2;
+    mesh.position.y += (Math.random() - 0.5) * 2;
+    mesh.position.z += (Math.random() - 0.5) * 2;
+    const vel = new THREE.Vector3(
+      (Math.random() - 0.5) * 15,
+      Math.random() * 15 + 5,
+      (Math.random() - 0.5) * 15
+    );
+    scene.add(mesh);
+    particles.push({ mesh, vel, life: 1.5, maxLife: 1.5 });
+  }
+}
+// --- 7. OYUN DURUMU ---
+const state = {
+  score: 0,
+  combo: 1,
+  lastSliceTime: 0,
+  shake: 0
+};
+function addScore(amount) {
+  const now = performance.now();
+  if (now - state.lastSliceTime < 2000) {
+    state.combo++;
+  } else {
+    state.combo = 1;
+  }
+  state.lastSliceTime = now;
+  state.score += amount * state.combo;
+  scoreEl.textContent = state.score;
+  scoreEl.classList.remove('pop');
+  void scoreEl.offsetWidth;
+  scoreEl.classList.add('pop');
+  if (state.combo > 1) {
+    comboEl.textContent = `KOMBO x${state.combo}`;
+    comboEl.classList.add('on');
+  } else {
+    comboEl.classList.remove('on');
+  }
+}
+// --- 8. KESME (SLICE) MANTIĞI ---
+function checkSlice(point) {
+  for (let i = targets.length - 1; i >= 0; i--) {
+    const t = targets[i];
+    if (!t.userData.active) continue;
+    // Mesafe kontrolü (X ve Y ekseninde)
+    const dx = point.x - t.position.x;
+    const dy = point.y - (t.position.y + 3); // Binaların orta yüksekliği
+    const dz = point.z - t.position.z;
+    // Yaklaşık çarpışma kutusu (küre)
+    const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (dist < t.userData.radius + 1.5) {
+      // Bina kesildi!
+      t.userData.active = false;
+      t.visible = false; // Bina yok olur
+      // Parçalara ayır
+      spawnDebris(t.position.clone().add(new THREE.Vector3(0, 3, 0)), 'gold');
+      // Puan ekle
+      addScore(10);
+      // Ekran sarsıntısı
+      state.shake = 1.0;
+      // Ses efekti
+      playSliceSound();
+      // Binayı 3 saniye sonra başka bir yerde geri getir
+      setTimeout(() => {
+        t.position.set(
+          (Math.random() - 0.5) * 40,
+          0,
+          -10 - Math.random() * 40
+        );
+        t.userData.active = true;
+        t.visible = true;
+        // Ufak bir doğma animasyonu
+        t.scale.set(0.1, 0.1, 0.1);
+      }, 3000);
+    }
+  }
+}
+// --- 9. SES EFEKTLERİ ---
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playSliceSound() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(800, t);
+  osc.frequency.exponentialRampToValueAtTime(200, t + 0.1);
+  gain.gain.setValueAtTime(0.1, t);
+  gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(t + 0.1);
+}
+// --- 10. MEDIAPIPE EL TAKİBİ ---
+const handState = { pinching: false, lastSeen: 0 };
+function onHandResults(results) {
+  const now = performance.now();
+  const lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
+  // Kamera önizleme çizimi
+  drawSkeleton(lm);
+  if (!lm) return;
+  handState.lastSeen = now;
+  // Baş parmak (4) ve İşaret parmağı (8)
+  const thumb = lm[4];
+  const index = lm[8];
+  const wrist = lm[0];
+  // Pinch mesafesi (el boyutuna oranla)
+  const dx = thumb.x - index.x;
+  const dy = thumb.y - index.y;
+  const dz = thumb.z - index.z;
+  const pinchDist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+  const handSize = Math.sqrt(
+    (wrist.x - lm[9].x)**2 + 
+    (wrist.y - lm[9].y)**2
+  ) || 0.1;
+  const pinchRatio = pinchDist / handSize;
+  // Elin ekrandaki merkezini al
+  const cx = (thumb.x + index.x) / 2;
+  const cy = (thumb.y + index.y) / 2;
+  // Aynala (selfie mode)
+  const ndcX = (1 - cx) * 2 - 1;
+  const ndcY = -(cy * 2 - 1);
+  // Yumuşatma
+  smoothHand2D.x += (ndcX - smoothHand2D.x) * 0.5;
+  smoothHand2D.y += (ndcY - smoothHand2D.y) * 0.5;
+  // Pinch durumunu güncelle
+  if (!handState.pinching && pinchRatio < 0.4) {
+    handState.pinching = true;
+    isDrawing = true;
+    currentTrailPoints = [];
+  } else if (handState.pinching && pinchRatio > 0.5) {
+    handState.pinching = false;
+    isDrawing = false;
+    // Çizim bittiğinde çizgiyi temizle
+    setTimeout(() => { if(!isDrawing) trailGeo.setDrawRange(0, 0); }, 100);
+  }
+}
+function drawSkeleton(lm) {
+  const w = camCanvas.width = videoEl.videoWidth || 300;
+  const h = camCanvas.height = videoEl.videoHeight || 400;
+  camCtx.clearRect(0, 0, w, h);
+  if (!lm) return;
+  camCtx.fillStyle = handState.pinching ? '#ffcc4d' : '#4fb3ff';
+  // Sadece parmak uçlarını ve bağlantıları çiz
+  const conns = [[0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [0,17],[17,18],[18,19],[19,20]];
+  camCtx.lineWidth = 3;
+  camCtx.strokeStyle = camCtx.fillStyle;
+  for(let c of conns) {
+    camCtx.beginPath();
+    camCtx.moveTo(lm[c[0]].x * w, lm[c[0]].y * h);
+    camCtx.lineTo(lm[c[1]].x * w, lm[c[1]].y * h);
+    camCtx.stroke();
+  }
+  // Baş ve işaret parmağına büyük daire
+  camCtx.beginPath();
+  camCtx.arc(lm[4].x * w, lm[4].y * h, 8, 0, Math.PI * 2);
+  camCtx.fill();
+  camCtx.beginPath();
+  camCtx.arc(lm[8].x * w, lm[8].y * h, 8, 0, Math.PI * 2);
+  camCtx.fill();
+}
+let handsInstance = null;
+let mpCamera = null;
+async function startCamera() {
+  handsInstance = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`
+  });
+  // EN KRİTİK AYARLAR (Çalışması için)
+  handsInstance.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 0,       // 0 = En hızlı, mobil dostu
+    minDetectionConfidence: 0.3, // Çok düşük tutuldu ki eli hemen görsün
+    minTrackingConfidence: 0.3,
+    selfieMode: true          // Ayna modu (senin görüntünle aynı olması için)
+  });
+  handsInstance.onResults(onHandResults);
+  mpCamera = new Camera(videoEl, {
+    onFrame: async () => {
+      if (handsInstance) await handsInstance.send({ image: videoEl });
+    },
+    width: 480,
+    height: 640,
+    facingMode: 'user'
+  });
+  await mpCamera.start();
+}
+// --- 11. ANA DÖNGÜ ---
+let lastTime = performance.now();
+const tmpVec = new THREE.Vector3();
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  let dt = (now - lastTime) / 1000;
+  lastTime = now;
+  if (dt > 0.1) dt = 0.1;
+  // Ekran sarsıntısı
+  state.shake = Math.max(0, state.shake - dt * 3);
+  if (state.shake > 0) {
+    camera.position.x = (Math.random() - 0.5) * state.shake * 0.8;
+    camera.position.y = 6 + (Math.random() - 0.5) * state.shake * 0.8;
+  } else {
+    camera.position.x = 0;
+    camera.position.y = 6;
+  }
+  // 2D Ekran koordinatını 3D dünyaya çevir (z = -5 derinliğinde)
+  if (handState.lastSeen > 0 && now - handState.lastSeen < 1000) {
+    tmpVec.set(smoothHand2D.x, smoothHand2D.y, 0.5);
+    tmpVec.unproject(camera);
+    tmpVec.sub(camera.position).normalize();
+    // z = -2 düzlemine olan uzaklığı bul
+    const distance = (-2 - camera.position.z) / tmpVec.z;
+    handPos3D.copy(camera.position).add(tmpVec.multiplyScalar(distance));
+  }
+  // Çizim yapılıyorsa
+  if (isDrawing) {
+    // Yeni noktayı ekle
+    currentTrailPoints.push(handPos3D.clone());
+    if (currentTrailPoints.length > MAX_TRAIL_POINTS) {
+      currentTrailPoints.shift();
+    }
+    // Çizgiyi güncelle
+    const positions = trailGeo.attributes.position.array;
+    const colors = trailGeo.attributes.color.array;
+    for (let i = 0; i < currentTrailPoints.length; i++) {
+      const p = currentTrailPoints[i];
+      positions[i*3] = p.x;
+      positions[i*3+1] = p.y;
+      positions[i*3+2] = p.z;
+      // Renk geçişi (eski noktalar şeffaf, yeni noktalar parlak sarı/beyaz)
+      const alpha = i / currentTrailPoints.length;
+      colors[i*3] = 1.0;         // R
+      colors[i*3+1] = 0.8 + alpha * 0.2; // G
+      colors[i*3+2] = 0.2 + alpha * 0.8; // B
+    }
+    trailGeo.attributes.position.needsUpdate = true;
+    trailGeo.attributes.color.needsUpdate = true;
+    trailGeo.setDrawRange(0, currentTrailPoints.length);
+    // Çarpışma kontrolü (Sadece en son nokta için)
+    checkSlice(handPos3D);
+  } else {
+    // Çizim yoksa yavaşça sönümlen
+    if (currentTrailPoints.length > 0) {
+      currentTrailPoints.shift();
+      if (currentTrailPoints.length === 0) {
+        trailGeo.setDrawRange(0, 0);
+      } else {
+        trailGeo.setDrawRange(0, currentTrailPoints.length);
+      }
+    }
+  }
+  // Parçacıkları güncelle
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      particles.splice(i, 1);
+      continue;
+    }
+    p.vel.y -= 30 * dt; // Yerçekimi
+    p.mesh.position.addScaledVector(p.vel, dt);
+    p.mesh.rotation.x += dt * 5;
+    p.mesh.rotation.y += dt * 5;
+    p.mesh.scale.setScalar(p.life / p.maxLife);
+  }
+  // Binaların doğma animasyonu
+  targets.forEach(t => {
+    if (t.visible && t.scale.x < 1) {
+      t.scale.lerp(new THREE.Vector3(1,1,1), dt * 10);
+    }
+  });
+  renderer.render(scene, camera);
+}
+// --- 12. BAŞLATMA ---
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix(); // Parantezler eksik kalmıştı
+  });
+  startBtn.addEventListener('click', async () => {
+    startBtn.disabled = true;
+    startBtn.textContent = 'YÜKLENİYOR...';
+    initAudio();
+    try {
+      await startCamera();
+      startOverlay.classList.add('hide');
+      setTimeout(() => hintEl.classList.add('show'), 1000);
+      setTimeout(() => hintEl.classList.remove('show'), 6000);
+    } catch(e) {
+      startBtn.disabled = false;
+      startBtn.textContent = 'HATA - TEKRAR DENE';
+      statusEl.textContent = e.message || 'Kamera başlatılamadı.';
+    }
+  });
+  // Başlangıç boyutu ve döngüyü başlat
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  loop();
+</script>
+</body>
+</html>
